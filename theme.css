@@ -184,7 +184,7 @@ body.fx-paused *,body.fx-paused::after{animation-play-state:paused!important}
 .q-ind{position:absolute;left:0;bottom:-1px;width:100px;height:1px;background:var(--bone);transform-origin:0 0;transition:transform 420ms var(--ease-out)}
 .money-tabs{display:flex;gap:18px;overflow-x:auto;margin:0 0 14px;border-bottom:1px solid var(--line);scrollbar-width:none}
 .money-tabs::-webkit-scrollbar{display:none}
-.money-tab{background:none;border:none;border-bottom:1px solid transparent;margin-bottom:-1px;color:var(--fog);font:500 14px var(--font-text);padding:10px 0;white-space:nowrap;cursor:pointer;min-height:44px;flex:0 0 auto}
+.money-tab{min-width:44px;background:none;border:none;border-bottom:1px solid transparent;margin-bottom:-1px;color:var(--fog);font:500 14px var(--font-text);padding:10px 0;white-space:nowrap;cursor:pointer;min-height:44px;flex:0 0 auto}
 .money-tab.active{color:var(--bone);border-bottom-color:var(--bone)}
 
 /* ── reduce motion ── */
@@ -371,7 +371,7 @@ body.fx-paused *,body.fx-paused::after{animation-play-state:paused!important}
 .ach.got{opacity:1;border-color:var(--line-2);background:var(--ink-1)}
 .ach-ic{display:flex;justify-content:center;margin-bottom:6px}
 .ach-name{font-size:11px;line-height:1.2;color:var(--bone)}
-.ach-date{font-size:10px;color:var(--fog);margin-top:4px}
+.ach-date{font-size:11px;color:var(--fog);margin-top:4px}
 
 /* ── Неделя ── */
 .wk-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
@@ -513,6 +513,8 @@ body.fx-paused *,body.fx-paused::after{animation-play-state:paused!important}
 input,select,textarea{font-size:16px}
 .settings-input,.search-input,.currency-select,.add-form input,.add-form select,.bank-edit-row input,.stmt-cat,.habit-row .currency-select,
 #debt-form input,#debt-form select,#alloc-body input,#alloc-body select,.al-row input,.al-row select,.cmd-date-pick input,.sheet .sheet-input{font-size:16px}
+/* поля и списки не ниже 44 px (витрина: списки «Банк», «Валюта», «Месяц» были 41 px) */
+.settings-input,.search-input,.currency-select,select,input[type=month],input[type=date],input[type=time]{min-height:44px}
 /* цели касания ≥ 44×44: видимый размер прежний, невидимая зона нажатия вокруг маленьких кнопок */
 .task-check,.del-btn,.header-btn,.calendar-nav-btn,.cmd-part,.link-btn,.settings-btn,.goal-action-btn,.sphere-legend-item,.stmt-batch-bar button,.toast-undo,.smart-send{position:relative}
 .task-check::after,.del-btn::after,.header-btn::after,.calendar-nav-btn::after,.cmd-part::after,.link-btn::after,.settings-btn::after,.goal-action-btn::after,.sphere-legend-item::after,.stmt-batch-bar button::after,.toast-undo::after,.smart-send::after{
