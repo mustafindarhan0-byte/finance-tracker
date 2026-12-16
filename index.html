@@ -1430,6 +1430,9 @@ function parseAmt(s){s=String(s).replace(/\s/g,'');if(/^[1-9]\d{0,2}(?:[.,]\d{3}
 
 const CAT_TYPE={};
 Object.entries(CATS).forEach(([type,cats])=>cats.forEach(c=>CAT_TYPE[c.id]=type));
+// One meaning, two sides: a name taught as «Семья» on a transfer out is family on the money coming in too
+// (the learned map keeps one category per description)
+const CAT_TWIN={family:'family_in',family_in:'family'};
 
 // MCC (merchant category code) → app category, for statement-derived descriptions that carry
 // an "MCC: NNNN" tag but no dictionary-matched merchant word. Kept to codes actually observed
@@ -1490,7 +1493,9 @@ function kwHit(lower,w){
 }
 async function classify(desc,type,amount,fromStatement){
   const lower=desc.toLowerCase();
-  if(learnedMap[lower]&&(!type||CAT_TYPE[learnedMap[lower]]===type))return learnedMap[lower];
+  const learned=learnedMap[lower];
+  if(learned&&(!type||CAT_TYPE[learned]===type))return learned;
+  if(learned&&CAT_TWIN[learned]&&CAT_TYPE[CAT_TWIN[learned]]===type)return CAT_TWIN[learned];
   // a person («Иван П.») or a masked card number («400000******0000») — a transfer, not «Другое»
   if(PERSON_NAME_RE.test(desc.trim())||CARD_MASK_RE.test(desc))return type==='income'?'transfers_in':'transfers';
   let best=null,bestLen=0;
