@@ -2864,14 +2864,17 @@ function detectCard(text){
 // Own transfers: an outgoing transfer on one account and an incoming one of the same amount on ANOTHER account of the
 // user within 2 days. Transfer-like categories only (salary and purchases never), from 1 000 ₸ (smaller equal sums meet
 // by chance); the nearest date wins, every operation is used once. A bare «kaspi» next to «kaspi-1234» may be that very
-// card, so it never pairs with it. onlyIds: keep just the pairs that touch these operations. → [[expense, income], …]
+// card, so it never pairs with it. Never a side: a named person («Айнур А.» — money to or from somebody else) and an
+// income on Kaspi (the Kaspi parser drops top-ups from other banks' cards and own transfers, so what reaches the base
+// there is money from people and refunds; an equal sum on another bank that day is a coincidence).
+// onlyIds: keep just the pairs that touch these operations. → [[expense, income], …]
 const OWN_OUT_CATS=new Set(['transfers','other_exp','cash']),OWN_IN_CATS=new Set(['transfers_in','other_inc']);
 function ownTransferPairs(txs,onlyIds){
   const day=d=>{const[y,m,dd]=String(d).split('-').map(Number);return Math.round(Date.UTC(y,m-1,dd)/864e5)};
   const two=(a,b)=>a!==b&&(bankOf(a)!==bankOf(b)||otherCard(a,b)),cents=a=>Math.round(a*100),only=onlyIds?new Set(onlyIds):null;
-  const pick=(type,cats)=>(txs||[]).filter(t=>t&&t.type===type&&cats.has(t.category)&&t.amount>=1000&&t.bank&&t.date)
+  const pick=(type,cats)=>(txs||[]).filter(t=>t&&t.type===type&&cats.has(t.category)&&t.amount>=1000&&t.bank&&t.date&&!PERSON_NAME_RE.test(String(t.description||'').trim()))
     .sort((a,b)=>a.date.localeCompare(b.date)||String(a.id).localeCompare(String(b.id)));
-  const ins=pick('income',OWN_IN_CATS),used=new Set(),pairs=[];
+  const ins=pick('income',OWN_IN_CATS).filter(t=>bankOf(t.bank)!=='kaspi'),used=new Set(),pairs=[];
   for(const e of pick('expense',OWN_OUT_CATS)){
     let best=null;
     for(const i of ins){

@@ -4,6 +4,7 @@ const src=fs.readFileSync(path.join(__dirname,'..','..','index.html'),'utf8');
 function slice(a,b){const i=src.indexOf(a),j=src.indexOf(b,i);if(i<0||j<0)throw new Error('slice '+a);return src.slice(i,j)}
 const code=[
   slice('function parseAmt(','\n'),
+  slice('const PERSON_NAME_RE=','\n'),
   slice('const BANK_KEYS=','// bank-accounts:pure-end'),
   slice('function detectBank(','function missRow('),
   slice('function extractBalanceKaspiForte(','function renderBalanceBanner('),

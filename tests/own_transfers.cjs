@@ -15,7 +15,7 @@ const P=(txs,only)=>ids(F.ownTransferPairs(txs,only));
 
 ok(eq(P([out('kaspi',50000,'2026-09-10','a'),inc('freedom-1111',50000,'2026-09-10','b')]),['a>b']),'Kaspi → Freedom card, same day');
 ok(eq(P([out('freedom-1111',20000,'2026-09-10','a'),inc('freedom-2222',20000,'2026-09-11','b')]),['a>b']),'two different cards of one bank');
-ok(eq(P([out('kaspi',20000,'2026-09-10','a'),inc('kaspi-1234',20000,'2026-09-10','b')]),[]),'bare bank next to its card may be the same account');
+ok(eq(P([out('freedom',20000,'2026-09-10','a'),inc('freedom-1234',20000,'2026-09-10','b')]),[]),'bare bank next to its card may be the same account');
 ok(eq(P([out('forte',20000,'2026-09-10','a'),inc('forte',20000,'2026-09-10','b')]),[]),'one account: a refund or a reversal, not a transfer');
 ok(eq(P([out('kaspi',20000,'2026-09-10','a'),inc('halyk',20000.01,'2026-09-10','b')]),[]),'amounts must match to the tiyn');
 ok(eq(P([out('kaspi',20000,'2026-09-10','a'),inc('halyk',20000,'2026-09-12','b')]),['a>b']),'2 days apart still pairs');
@@ -30,8 +30,13 @@ ok(eq(P([out(undefined,20000,'2026-09-10','a'),inc('halyk',20000,'2026-09-10','b
 ok(eq(P([out('kaspi',20000,'2026-09-10','a'),inc('halyk',20000,'2026-09-12','far'),inc('forte',20000,'2026-09-10','near')]),['a>near']),'the nearest date wins');
 ok(eq(P([out('kaspi',20000,'2026-09-10','a1'),out('kaspi',20000,'2026-09-10','a2'),inc('halyk',20000,'2026-09-10','b')]),['a1>b']),'every operation is used once');
 ok(eq(P([out('kaspi',20000,'2026-09-10','a1'),out('forte',20000,'2026-09-11','a2'),inc('halyk',20000,'2026-09-10','b1'),inc('freedom-1111',20000,'2026-09-11','b2')]),['a1>b1','a2>b2']),'two transfers of one sum in two days');
-ok(eq(P([inc('halyk',20000,'2026-09-10','b'),out('kaspi',20000,'2026-09-10','a'),out('forte',5000,'2026-09-10','c'),inc('kaspi-1234',5000,'2026-09-10','d')],['d']),['c>d']),'onlyIds keeps the pairs of the new rows');
+ok(eq(P([inc('halyk',20000,'2026-09-10','b'),out('kaspi',20000,'2026-09-10','a'),out('forte',5000,'2026-09-10','c'),inc('halyk',5000,'2026-09-10','d')],['d']),['c>d']),'onlyIds keeps the pairs of the new rows');
 ok(eq(P([out('kaspi',20000,'2026-09-10','a'),inc('halyk',20000,'2026-09-10','b','own_in')]),[]),'an operation already marked is not paired again');
+const named=(t,description)=>({...t,description});
+ok(eq(P([out('forte',20000,'2026-09-10','a'),inc('kaspi-1234',20000,'2026-09-10','b')]),[]),'an income on Kaspi never pairs (top-ups from other banks never reach it)');
+ok(eq(P([named(out('kaspi',20000,'2026-09-10','a'),'Анвар А.'),inc('freedom-1111',20000,'2026-09-10','b')]),[]),'money to a named person is not own');
+ok(eq(P([out('freedom-1111',20000,'2026-09-10','a'),named(inc('halyk',20000,'2026-09-10','b'),'Айнур А.')]),[]),'money from a named person is not own');
+ok(eq(P([named(out('kaspi',20000,'2026-09-10','a'),'На карту Halyk Bank*4924'),named(inc('halyk',20000,'2026-09-10','b'),'Поступление перевода')]),['a>b']),'bank wording on both sides pairs');
 ok(eq(P(null),[])&&eq(P([null,{}]),[]),'empty and broken input');
 
 // transfers that name one of the user's own cards (the other side may never reach the base)
