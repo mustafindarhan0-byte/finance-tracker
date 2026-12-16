@@ -5,6 +5,7 @@ const src=fs.readFileSync(path.join(__dirname,'..','..','index.html'),'utf8');
 function slice(a,b){const i=src.indexOf(a),j=src.indexOf(b,i);if(i<0||j<0)throw new Error('slice '+a);return src.slice(i,j)}
 const code=[
   slice('function escapeHtml(','\n'),
+  slice('const BANK_KEYS=','// bank-accounts:pure-end'),
   slice('async function loadCsvStatement(','async function loadPdfStatement('),
   slice('function missRow(','let stmtBank='),
   slice('function stmtKey(','async function showPdfResults('),

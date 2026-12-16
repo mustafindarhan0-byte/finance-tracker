@@ -424,10 +424,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;b
     <div class="bank-cards-scroll" id="bank-cards-scroll"></div>
     <div class="bank-cards-pager" id="bank-cards-pager"></div>
     <div id="bank-edit-form" hidden style="margin-top:12px">
-      <div class="bank-edit-row"><label for="bal-kaspi" style="width:80px;font-size:13px">Kaspi</label><input type="number" id="bal-kaspi" inputmode="decimal" placeholder="0"></div>
-      <div class="bank-edit-row"><label for="bal-freedom" style="width:80px;font-size:13px">Freedom</label><input type="number" id="bal-freedom" inputmode="decimal" placeholder="0"></div>
-      <div class="bank-edit-row"><label for="bal-halyk" style="width:80px;font-size:13px">Halyk</label><input type="number" id="bal-halyk" inputmode="decimal" placeholder="0"></div>
-      <div class="bank-edit-row"><label for="bal-forte" style="width:80px;font-size:13px">Forte</label><input type="number" id="bal-forte" inputmode="decimal" placeholder="0"></div>
+      <div id="bank-edit-rows"></div>
       <button class="save-btn primary" onclick="saveBankBalances()" style="margin-top:8px">Сохранить</button>
     </div>
   </div>
@@ -1621,7 +1618,9 @@ function setCurrentBank(b){
 }
 function renderCmdBanks(){
   const el=document.getElementById('cmd-banks');if(!el)return;
-  el.innerHTML=[...BANK_KEYS,'cash'].map(k=>'<button type="button" class="cmd-bank'+(k===currentBank?' on':'')+'" data-b="'+k+'" aria-pressed="'+(k===currentBank)+'" onclick="setCurrentBank(this.dataset.b)">'+escapeHtml(BANK_NAMES[k].replace(' Bank',''))+'</button>').join('');
+  const keys=[...bankAccountKeys(),'cash'];
+  if(!keys.includes(currentBank))currentBank=accountFor(bankOf(currentBank));
+  el.innerHTML=keys.map(k=>'<button type="button" class="cmd-bank'+(k===currentBank?' on':'')+'" data-b="'+escapeHtml(k)+'" aria-pressed="'+(k===currentBank)+'" onclick="setCurrentBank(this.dataset.b)">'+escapeHtml(bankLabel(k))+'</button>').join('');
 }
 async function saveTx(desc,amount,catId,bank,extra,batch){
   const tx={id:uid(),type:currentType,amount,category:catId,description:desc,date:today(),createdAt:Date.now(),source:'manual',bank:bank||currentBank||'cash',...(extra||{})};
@@ -1701,9 +1700,19 @@ function historyFilteredTxs(txs){
   return r;
 }
 function setHistorySearch(v){historySearch=v;refreshHistory()}
+// bank filter: every account (cards of a split bank), the bare bank only while older operations still carry it, cash
+function renderHistoryBankOptions(all){
+  const sel=document.getElementById('history-bank-filter');if(!sel)return;
+  const keys=bankAccountKeys(),used=new Set(all.map(t=>t.bank).filter(Boolean));
+  const legacy=[...used].filter(k=>!keys.includes(k)&&k!=='cash'&&BANK_KEYS.includes(k));
+  const opts=['',...keys,...legacy,'cash'];
+  if(historyBank&&!opts.includes(historyBank))historyBank='';
+  sel.innerHTML=opts.map(k=>`<option value="${escapeHtml(k)}"${k===historyBank?' selected':''}>${escapeHtml(k?bankLabel(k,true):'Все банки')}</option>`).join('');
+}
 async function refreshHistory(){
   labelPeriodTabs();
-  const txs=historyFilteredTxs(filterPeriod([...(await getTxs())],historyPeriod)).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);
+  const all=await getTxs();await getSetting('bankAccounts');renderHistoryBankOptions(all);
+  const txs=historyFilteredTxs(filterPeriod([...all],historyPeriod)).sort((a,b)=>b.date.localeCompare(a.date)||b.createdAt-a.createdAt);
   const list=document.getElementById('history-list');
   if(!txs.length){list.innerHTML=`<div class="empty-state"><span class="icon-wrap">${ico('doc',40)}</span>${historySearch.trim()?'По запросу «'+escapeHtml(historySearch.trim())+'» ничего не нашлось':'Операций за этот период нет'}</div>`;return}
   const groups={};txs.forEach(t=>{(groups[t.date]=groups[t.date]||[]).push(t)});
@@ -1714,7 +1723,7 @@ async function refreshHistory(){
       const c=getCat(t.category),cls=t.type==='expense'?'expense':'income',sign=t.type==='expense'?'-':'+';
       const col=catColor(t.category),ava=personBadge(t.description);
       const badge=ava?`<div class="recent-icon avatar" style="background:${ava.grad}">${ava.initial}</div>`:`<div class="recent-icon" style="background:${col}2e;color:${col};box-shadow:inset 0 1px 1px rgba(255,255,255,.08),0 0 12px ${col}40">${ico(c.icon,18)}</div>`;
-      html+=`<div class="recent-item">${badge}<div class="recent-info"><div class="recent-desc">${escapeHtml(t.description||c.name)}</div><div class="recent-cat">${escapeHtml(c.name)}${t.bank?' · '+escapeHtml((BANK_NAMES[t.bank]||t.bank).replace(' Bank','')):''}</div></div><div class="recent-amount ${cls}">${sign}${fmtCur(t.amount)}</div><button type="button" class="del-btn" data-id="${escapeHtml(t.id)}" onclick="deleteTx(this.dataset.id)" aria-label="Удалить операцию">${ico('close',16)}</button></div>`;
+      html+=`<div class="recent-item">${badge}<div class="recent-info"><div class="recent-desc">${escapeHtml(t.description||c.name)}</div><div class="recent-cat">${escapeHtml(c.name)}${t.bank?' · '+escapeHtml(bankLabel(t.bank)):''}</div></div><div class="recent-amount ${cls}">${sign}${fmtCur(t.amount)}</div><button type="button" class="del-btn" data-id="${escapeHtml(t.id)}" onclick="deleteTx(this.dataset.id)" aria-label="Удалить операцию">${ico('close',16)}</button></div>`;
     });
   }
   list.innerHTML=html;
@@ -1828,7 +1837,7 @@ async function refreshStats(){
     const maxBankAmt=bankSorted[0][1];
     document.getElementById('bank-breakdown').innerHTML=bankSorted.map(([bank,amt])=>{
       const pct=totalExp?Math.round(amt/totalExp*100):0;
-      return`<div class="cat-list-item"><span class="cat-list-icon" style="background:var(--primary-light);color:var(--primary)">${ico('bank',18)}</span><div class="cat-bar-wrap"><div style="font-size:13px;margin-bottom:4px">${escapeHtml(BANK_NAMES[bank]||bank)}</div><div class="cat-bar"><div class="cat-bar-fill" style="width:${amt/maxBankAmt*100}%"></div></div></div><div class="cat-amount">${fmtCur(amt)}</div><div class="cat-pct">${pct}%</div></div>`;
+      return`<div class="cat-list-item"><span class="cat-list-icon" style="background:var(--primary-light);color:var(--primary)">${ico('bank',18)}</span><div class="cat-bar-wrap"><div style="font-size:13px;margin-bottom:4px">${escapeHtml(bankLabel(bank,true))}</div><div class="cat-bar"><div class="cat-bar-fill" style="width:${amt/maxBankAmt*100}%"></div></div></div><div class="cat-amount">${fmtCur(amt)}</div><div class="cat-pct">${pct}%</div></div>`;
     }).join('');
   }
   renderCharts(txs);
@@ -2075,19 +2084,25 @@ async function loadPdfStatement(file){
       }
       if(line.trim())fullText+=line.trim()+'\n';
     }
-    const bank=detectBank(fullText);
-    if(!bank)return toast('Банк не распознан — подходят выписки Kaspi, Forte, Halyk и Freedom');
-    if(!(await confirmNotDuplicateStatement(fullText)))return;
-    let parsed=[];
-    if(bank==='kaspi')parsed=parseKaspiPdf(fullText);
-    else if(bank==='forte')parsed=parseFortePdf(fullText);
-    else if(bank==='halyk')parsed=parseHalykPdf(fullText);
-    else if(bank==='freedom')parsed=parseFreedomPdf(fullText);
-    if(!parsed.length)return toast('В выписке не нашлось операций');
-    stmtParsed=parsed;stmtBank=bank;stmtRawText=fullText;
-    document.getElementById('stmt-mapping').hidden=true;
-    showPdfResults(bank,parsed);
+    await stmtFromText(fullText);
   }catch(err){toast('PDF не прочитан. '+errText(err))}
+}
+// the text of a PDF statement → bank, card account, rows on screen (separate from reading the PDF, so it can be checked on text)
+async function stmtFromText(fullText){
+  const bank=detectBank(fullText);
+  if(!bank)return toast('Банк не распознан — подходят выписки Kaspi, Forte, Halyk и Freedom');
+  if(!(await confirmNotDuplicateStatement(fullText)))return;
+  // several cards of one bank: the card number in the header picks the account (freedom-1234)
+  const card=detectCard(fullText),acct=card?await registerBankAccount(bank,card):bank;
+  let parsed=[];
+  if(bank==='kaspi')parsed=parseKaspiPdf(fullText);
+  else if(bank==='forte')parsed=parseFortePdf(fullText);
+  else if(bank==='halyk')parsed=parseHalykPdf(fullText);
+  else if(bank==='freedom')parsed=parseFreedomPdf(fullText);
+  if(!parsed.length)return toast('В выписке не нашлось операций');
+  stmtParsed=parsed;stmtBank=acct;stmtRawText=fullText;
+  document.getElementById('stmt-mapping').hidden=true;
+  await showPdfResults(acct,parsed);
 }
 
 function detectBank(text){
@@ -2097,13 +2112,7 @@ function detectBank(text){
   // recipient), and bare names are the ACQUIRING bank of a merchant terminal ("..., Kaspi Bank, MCC:
   // 5812" inside Forte/Halyk statements). Within the header: BIK/SWIFT codes and IBAN prefixes first,
   // Kaspi last ("Kaspi Gold" is the weakest marker).
-  const head=[];
-  for(const l of String(text||'').split('\n').slice(0,30)){
-    const s=l.trim();
-    if(/^\d{2}\.\d{2}\.(?:\d{4}|\d{2})(?!\d)/.test(s)||/^(Дата|Күні)(\s+(Сумма|Сомасы|проведения)|$)/i.test(s))break;
-    head.push(s);
-  }
-  const h=head.join('\n');
+  const h=statementHead(text);
   if(/HSBKKZKX/i.test(h))return'halyk';
   if(/KSNVKZKA|bankffin/i.test(h))return'freedom';
   if(/IRTYKZKA|KZ\d{2}96503/i.test(h))return'forte';
@@ -2457,11 +2466,11 @@ function extractStatementBalance(bank,text){
 }
 function renderBalanceBanner(bank,text){
   const banner=document.getElementById('stmt-balance-banner');
-  const amount=extractStatementBalance(bank,text);
+  const amount=extractStatementBalance(bankOf(bank),text);
   if(amount==null){banner.hidden=true;detectedBalance=null;return}
   detectedBalance={bank,amount,at:statementPeriodEnd(text)};
   banner.hidden=false;
-  banner.innerHTML=`${icoInline('card',15)}Баланс ${BANK_NAMES[bank]} по выписке: <b>${fmtCur(amount)}</b> <button type="button" class="settings-btn" style="flex-shrink:0" onclick="applyDetectedBalance()">Обновить</button>`;
+  banner.innerHTML=`${icoInline('card',15)}Баланс ${escapeHtml(bankLabel(bank,true))} по выписке: <b>${fmtCur(amount)}</b> <button type="button" class="settings-btn" style="flex-shrink:0" onclick="applyDetectedBalance()">Обновить</button>`;
 }
 async function applyDetectedBalance(){
   if(!detectedBalance)return;
@@ -2477,7 +2486,7 @@ function stmtKey(type,date,amount){return type+'|'+date+'|'+Math.round(amount*10
 function buildTxIndex(txs,bank,short){
   const idx=new Map();
   txs.forEach(t=>{
-    if(bank&&t.bank&&t.bank!==bank)return;
+    if(!bankCompatible(t.bank,bank))return;
     const k=short?t.type+'|'+t.date.slice(5)+'|'+Math.round(t.amount*100):stmtKey(t.type,t.date,t.amount);
     idx.set(k,(idx.get(k)||0)+1);
   });
@@ -2490,27 +2499,34 @@ async function matchStatementRows(parsed,txs,bank){
   const used=new Set(),cents=a=>Math.round(a*100);
   const pool=txs;
   const find=(p,loose)=>pool.find(t=>!used.has(t.id)&&t.type===p.type&&cents(t.amount)===cents(p.amount)&&(loose
-    ?Math.abs(daysBetween(t.date,p.date))<=1
-    :t.date===p.date&&(!bank||!t.bank||t.bank===bank)));
-  const matched=[],pending=[];
-  for(const p of parsed){const t=find(p,false);if(t){used.add(t.id);matched.push(p)}else pending.push(p)}
+    ?Math.abs(daysBetween(t.date,p.date))<=1&&!otherCard(t.bank,bank)
+    :t.date===p.date&&bankCompatible(t.bank,bank)));
+  const matched=[],pending=[],pairs=[];
+  for(const p of parsed){const t=find(p,false);if(t){used.add(t.id);matched.push(p);pairs.push(t)}else pending.push(p)}
   const rows=[];
   for(const p of pending){
     const t=find(p,true);
     if(t)used.add(t.id);
     const cat=await classify(p.descFull||p.desc,p.type,p.amount,true)||(p.type==='income'?'other_inc':'other_exp');
     rows.push({desc:p.desc,descFull:p.descFull||p.desc,amount:p.amount,date:p.date,type:p.type,cat,
-      maybe:t?`${t.description||getCat(t.category).name} · ${formatDateShort(t.date)}${t.bank?' · '+(BANK_NAMES[t.bank]||t.bank).replace(' Bank',''):''}`:''});
+      maybe:t?`${t.description||getCat(t.category).name} · ${formatDateShort(t.date)}${t.bank?' · '+bankLabel(t.bank):''}`:''});
   }
-  return{matched,rows};
+  return{matched,rows,pairs};
 }
 async function showPdfResults(bank,parsed){
   stmtMode='pdf';
   document.getElementById('stmt-results-card').hidden=false;
   renderBalanceBanner(bank,stmtRawText);
   const txs=await getTxs();
-  const {matched:mList,rows}=await matchStatementRows(parsed,txs,bank);
+  const {matched:mList,rows,pairs}=await matchStatementRows(parsed,txs,bank);
   const matched=mList.length;
+  // operations recorded under the bare bank before the cards were known: the matched ones belong to this card
+  const retag=retagLegacy(pairs,bank);
+  if(retag.length){
+    const b=fsDb.batch();
+    retag.forEach(t=>{const u={...t,bank};batchPut(b,'transactions',u);if(txCache){const i=txCache.findIndex(x=>x.id===t.id);if(i>=0)txCache[i]=u}});
+    commitBatch(b);toast(`Карта ${bankLabel(bank)}: уточнена у ${nWord(retag.length,W_OPS)}`);
+  }
   stmtMissed=rows;
   let html='';
   const maybe=rows.filter(r=>r.maybe),fresh=rows.filter(r=>!r.maybe);
@@ -2521,7 +2537,7 @@ async function showPdfResults(bank,parsed){
   const missed=stmtMissed.length;
   const missedExpense=stmtMissed.filter(x=>x.type==='expense').reduce((s,x)=>s+x.amount,0);
   const missedIncome=stmtMissed.filter(x=>x.type==='income').reduce((s,x)=>s+x.amount,0);
-  document.getElementById('stmt-summary').innerHTML=`${icoInline('bank',15)}<b>${BANK_NAMES[bank]}</b><br>${icoInline('bars',15)}Расходов: <b>${expenses.length}</b>, доходов: <b>${incomes.length}</b>, совпадений: <b>${matched}</b><br>${icoInline('close',15)}Пропущено расходов: <b style="color:var(--red)">${fmtCur(missedExpense)}</b>, доходов: <b style="color:var(--green)">${fmtCur(missedIncome)}</b>`;
+  document.getElementById('stmt-summary').innerHTML=`${icoInline('bank',15)}<b>${escapeHtml(bankLabel(bank,true))}</b><br>${icoInline('bars',15)}Расходов: <b>${expenses.length}</b>, доходов: <b>${incomes.length}</b>, совпадений: <b>${matched}</b><br>${icoInline('close',15)}Пропущено расходов: <b style="color:var(--red)">${fmtCur(missedExpense)}</b>, доходов: <b style="color:var(--green)">${fmtCur(missedIncome)}</b>`;
   document.getElementById('stmt-batch-bar').hidden=!missed;
   document.getElementById('stmt-results').innerHTML=html||'<div class="empty-state">Все операции уже записаны</div>';
 }
@@ -2694,7 +2710,7 @@ async function analyzeStatement(){
     });
   });
   const missed=stmtMissed.length,totalMissed=stmtMissed.filter(x=>x.type==='expense').reduce((s,x)=>s+x.amount,0),totalMissedIncome=stmtMissed.filter(x=>x.type==='income').reduce((s,x)=>s+x.amount,0);
-  document.getElementById('stmt-summary').innerHTML=`${stmtBank?`${icoInline('bank',15)}<b>${escapeHtml(BANK_NAMES[stmtBank]||stmtBank)}</b><br>`:''}${icoInline('bars',15)}Совпадений: <b>${matched}</b>, пропущено расходов: <b style="color:var(--red)">${fmtCur(totalMissed)}</b>, доходов: <b style="color:var(--green)">${fmtCur(totalMissedIncome)}</b>${bad?`<br><span style="color:var(--red)">Дата не распознана: <b>${bad}</b> (такие строки не добавляются)</span>`:''}`;
+  document.getElementById('stmt-summary').innerHTML=`${stmtBank?`${icoInline('bank',15)}<b>${escapeHtml(bankLabel(stmtBank,true))}</b><br>`:''}${icoInline('bars',15)}Совпадений: <b>${matched}</b>, пропущено расходов: <b style="color:var(--red)">${fmtCur(totalMissed)}</b>, доходов: <b style="color:var(--green)">${fmtCur(totalMissedIncome)}</b>${bad?`<br><span style="color:var(--red)">Дата не распознана: <b>${bad}</b> (такие строки не добавляются)</span>`:''}`;
   document.getElementById('stmt-batch-bar').hidden=!missed;
   document.getElementById('stmt-results').innerHTML=html||'<div class="empty-state">Строк с операциями не нашлось</div>';
 }
@@ -2782,6 +2798,62 @@ async function saveSetting(key,value){
 
 // ── Bank balances ──
 const BANK_KEYS=['kaspi','freedom','halyk','forte'];
+// bank-accounts:pure-begin (tests/bank_accounts.cjs)
+// One bank can hold several cards (the user has two Freedom cards). A card is an account «bank-last4» (freedom-1234),
+// registered in settings «bankAccounts» when a statement shows its card number. A bank with registered cards is listed by
+// its cards; its bare key («freedom») then only labels older operations recorded before the cards were known.
+const BANK_ACCT_RE=/^([a-z]+)-(\d{4})$/;
+const bankOf=k=>{const m=BANK_ACCT_RE.exec(String(k||''));return m?m[1]:k};
+function accountsMap(){const s=(typeof settingsCache!=='undefined'&&settingsCache||[]).find(x=>x.key==='bankAccounts');return s&&s.value&&typeof s.value==='object'?s.value:{}}
+function bankAccountKeys(acc){
+  acc=acc||accountsMap();
+  return BANK_KEYS.flatMap(b=>{const cards=Object.keys(acc).filter(k=>BANK_ACCT_RE.test(k)&&bankOf(k)===b).sort();return cards.length?cards:[b]});
+}
+// «Freedom •1234»; long: «Freedom Deposit Card •1234»; a bare bank with cards: «Freedom Bank (без карты)»
+function bankLabel(k,long,acc){
+  acc=acc||accountsMap();
+  const m=BANK_ACCT_RE.exec(String(k||'')),base=(typeof BANK_NAMES!=='undefined'&&BANK_NAMES[bankOf(k)])||String(k||''),short=base.replace(' Bank','');
+  if(m){const a=acc[k]||{};return long&&a.name?`${short} ${a.name} •${m[2]}`:`${short} •${m[2]}`}
+  const hasCards=Object.keys(acc).some(x=>bankOf(x)===k&&x!==k);
+  return long?base+(hasCards?' (без карты)':''):short;
+}
+// the account a bank name stands for now: the bank itself, or its first card once cards are known
+function accountFor(bank,acc){const keys=bankAccountKeys(acc);return keys.includes(bank)?bank:(keys.find(k=>bankOf(k)===bank)||bank)}
+// may a recorded operation (txBank) be the same as a statement row of account acct? Same account, or the same bank where
+// one side is the bare bank (recorded before the cards were known); two different cards of one bank never match
+function bankCompatible(txBank,acct){
+  const a=String(txBank||''),b=String(acct||'');
+  if(!a||!b||a===b)return true;
+  return bankOf(a)===bankOf(b)&&(!BANK_ACCT_RE.test(a)||!BANK_ACCT_RE.test(b));
+}
+// two different cards of one bank: an operation of one is never a «possible duplicate» of the other's statement row
+function otherCard(a,b){a=String(a||'');b=String(b||'');return a!==b&&BANK_ACCT_RE.test(a)&&BANK_ACCT_RE.test(b)&&bankOf(a)===bankOf(b)}
+// operations of the bare bank that a card statement matched: they belong to that card
+function retagLegacy(matchedTxs,acct){return BANK_ACCT_RE.test(String(acct||''))?(matchedTxs||[]).filter(t=>t&&t.bank===bankOf(acct)):[]}
+// statement header: the lines before the table header or the first operation row
+function statementHead(text){
+  const head=[];
+  for(const l of String(text||'').split('\n').slice(0,30)){
+    const s=l.trim();
+    if(/^\d{2}\.\d{2}\.(?:\d{4}|\d{2})(?!\d)/.test(s)||/^(Дата|Күні)(\s+(Сумма|Сомасы|проведения)|$)/i.test(s))break;
+    head.push(s);
+  }
+  return head.join('\n');
+}
+// the card of a statement: «Номер карты: **1234» (last 4 digits even when the whole number is printed),
+// product from «Выписка по карте Deposit Card»
+function detectCard(text){
+  const h=statementHead(text),m=/Номер карты:?[ \t]*([0-9*•xX·\- \t]{4,30})/i.exec(h);
+  const last4=m&&(m[1].match(/(\d{4})(?=\D*$)/)||[])[1];if(!last4)return null;
+  const n=/Выписка по карте[ \t]+([^\n]{2,40})/i.exec(h);
+  return{last4,name:n?n[1].trim():''};
+}
+// bank-accounts:pure-end
+async function registerBankAccount(bank,card){
+  const k=bank+'-'+card.last4,acc={...((await getSetting('bankAccounts'))||{})};
+  if(!acc[k]||acc[k].name!==card.name){acc[k]={bank,last4:card.last4,name:card.name||''};await saveSetting('bankAccounts',acc)}
+  return k;
+}
 // Balance of a bank = last saved snapshot (typed by hand or taken from a statement) + manual transactions
 // of that bank created after the snapshot. Statement imports are already inside the statement balance.
 async function bankBalance(k,txs){
@@ -2811,12 +2883,12 @@ function statementPeriodEnd(text){
 }
 // «На счетах» = sum of the banks whose balance was ever set; banks without a snapshot («не задан») are left out and named in a hint
 function bankTotals(vals){
-  const set=BANK_KEYS.filter(k=>vals[k]!=null),unset=BANK_KEYS.filter(k=>vals[k]==null);
+  const keys=Object.keys(vals),set=keys.filter(k=>vals[k]!=null),unset=keys.filter(k=>vals[k]==null);
   return{set,unset,total:Math.round(set.reduce((s,k)=>s+vals[k],0)*100)/100};
 }
 async function renderBankBalances(){
-  const vals={};const allTx=await getTxs();
-  for(const k of BANK_KEYS)vals[k]=await bankBalance(k,allTx);
+  const vals={};const allTx=await getTxs();await getSetting('bankAccounts');
+  for(const k of bankAccountKeys())vals[k]=await bankBalance(k,allTx);
   const{set:activeBanks,unset,total}=bankTotals(vals),any=activeBanks.length>0;
   document.getElementById('bank-balances-card').hidden=false;
   const totalEl=document.getElementById('bank-total');
@@ -2825,11 +2897,11 @@ async function renderBankBalances(){
   const hint=document.getElementById('bank-total-hint');
   if(hint){
     hint.hidden=!unset.length;
-    hint.innerHTML=unset.length?escapeHtml((any?'Не задан: ':'Балансы не заданы: ')+unset.map(k=>BANK_NAMES[k].replace(' Bank','')).join(', '))+' <button type="button" class="link-btn" onclick="openBankEdit()">Указать</button>':'';
+    hint.innerHTML=unset.length?escapeHtml((any?'Не задан: ':'Балансы не заданы: ')+unset.map(k=>bankLabel(k)).join(', '))+' <button type="button" class="link-btn" onclick="openBankEdit()">Указать</button>':'';
   }
   const scrollEl=document.getElementById('bank-cards-scroll');
   scrollEl.innerHTML=any
-    ?activeBanks.map(k=>`<div class="bank-card"><div class="bank-card-top"><span class="bank-card-name"><span class="bank-card-badge">${escapeHtml(BANK_NAMES[k][0])}</span>${escapeHtml(BANK_NAMES[k])}</span><span class="bank-card-chip"></span></div><div class="bank-card-dots">•••• •••• ••••</div><div class="bank-card-balance" data-fit="26,14">${fmtCur(vals[k])}</div></div>`).join('')
+    ?activeBanks.map(k=>`<div class="bank-card"><div class="bank-card-top"><span class="bank-card-name"><span class="bank-card-badge">${escapeHtml((BANK_NAMES[bankOf(k)]||k)[0])}</span>${escapeHtml(bankLabel(k,true))}</span><span class="bank-card-chip"></span></div><div class="bank-card-dots">•••• •••• ••••${BANK_ACCT_RE.test(k)?' '+k.slice(-4):''}</div><div class="bank-card-balance" data-fit="26,14">${fmtCur(vals[k])}</div></div>`).join('')
     :'<div class="empty-state" style="padding:8px 0">Нажми «Изменить», чтобы указать баланс</div>';
   requestAnimationFrame(()=>fitAll(scrollEl));
   const pager=document.getElementById('bank-cards-pager');
@@ -2851,13 +2923,18 @@ async function openBankEdit(){
 async function toggleBankEdit(){
   const form=document.getElementById('bank-edit-form');
   const show=form.hidden;
-  if(show){const allTx=await getTxs();for(const k of BANK_KEYS)document.getElementById('bal-'+k).value=(await bankBalance(k,allTx))||''}
+  if(show){
+    const allTx=await getTxs();await getSetting('bankAccounts');const keys=bankAccountKeys();
+    document.getElementById('bank-edit-rows').innerHTML=keys.map(k=>`<div class="bank-edit-row"><label for="bal-${k}" style="width:120px;font-size:13px">${escapeHtml(bankLabel(k))}</label><input type="number" id="bal-${k}" inputmode="decimal" placeholder="0" aria-label="Баланс: ${escapeHtml(bankLabel(k))}"></div>`).join('');
+    for(const k of keys)document.getElementById('bal-'+k).value=(await bankBalance(k,allTx))||'';
+  }
   form.hidden=!show;
 }
 async function saveBankBalances(){
   const allTx=await getTxs();
-  for(const k of BANK_KEYS){
-    const raw=document.getElementById('bal-'+k).value.trim(),cur=await bankBalance(k,allTx);
+  for(const k of bankAccountKeys()){
+    const el=document.getElementById('bal-'+k);if(!el)continue;
+    const raw=el.value.trim(),cur=await bankBalance(k,allTx);
     if(raw===''&&cur==null)continue; // left blank and never set: stays «не задан» instead of becoming 0
     const v=parseFloat(raw)||0;if(v!==cur)await setBankBalance(k,v);
   }
@@ -3132,7 +3209,7 @@ async function exportData(){
 }
 async function exportCsv(){
   try{
-    const csv=buildTxCsv(await getTxs(),{cat:id=>(CAT_MAP.get(id)||{}).name||id,bank:k=>BANK_NAMES[k]||k});
+    const csv=buildTxCsv(await getTxs(),{cat:id=>(CAT_MAP.get(id)||{}).name||id,bank:k=>bankLabel(k,true)});
     if(await deliverFile(new Blob([csv],{type:'text/csv;charset=utf-8'}),`operations-${today()}.csv`))toast('Таблица готова');
   }catch(e){toast('Таблица не сделана. '+errText(e,'read'))}
 }
@@ -4614,7 +4691,7 @@ function cmdChipHtml(st){
   if(st.kind==='task'&&st.hint)return `<div class="cmd-chip-row"><span class="cmd-chip cmd-chip-hint" id="cmd-chip">${st.hint.fixed?'Исправь сумму:':'Добавь сумму:'} <button type="button" class="cmd-part" data-s="${escapeHtml(st.hint.fill)}" onclick="cmdApplyHint(this.dataset.s)">${escapeHtml(st.hint.text)}</button></span><button type="button" class="cmd-flip" onclick="cmdSaveHintAsTask()">Это задача</button></div>`
     +(cmdHintArmed?`<div class="cmd-hint cmd-armed">Ещё раз Enter — сохранить «${escapeHtml(st.title)}» задачей во «Входящие»</div>`:'');
   if(st.kind==='task')return `<span class="cmd-chip" id="cmd-chip"><b>Задача</b> · ${escapeHtml(listName(st.list))}${st.due?' · '+escapeHtml(formatTaskDate(st.due)):''}${st.time?' · '+escapeHtml(st.time):''} · ${escapeHtml(st.title)}</span>`;
-  const c=st.cat?getCat(st.cat).name:'выбери категорию',bank=(BANK_NAMES[currentBank]||'').replace(' Bank','');
+  const c=st.cat?getCat(st.cat).name:'выбери категорию',bank=bankLabel(currentBank);
   const part=(p,label,aria)=>`<button type="button" class="cmd-part" data-p="${p}" onclick="cmdEditPart(this.dataset.p)" aria-label="${aria}: ${escapeHtml(label)}">${escapeHtml(label)}</button>`;
   return `<span class="cmd-chip" id="cmd-chip"><b>${st.type==='income'?'Доход':'Расход'}</b> · ${part('cat',c,'Категория')} · ${fmtCur(st.amount)} · ${part('bank',bank,'Банк')} · ${part('date',cmdDateLabel(cmdCurDate(),today()),'Дата')}${st.desc?' · '+escapeHtml(st.desc):''}</span>`;
 }
@@ -4781,7 +4858,7 @@ taskCompleteHooks.push(async(t,log)=>{
   if(!d||d.closed)return null;
   const pay=Math.min(d.monthly,d.remaining),prev={...d};
   currentType='expense';
-  const dbank=({kaspi:'kaspi',halyk:'halyk',forte:'forte',freedom:'freedom'})[String(d.bank||'').toLowerCase()]||currentBank;
+  const raw=({kaspi:'kaspi',halyk:'halyk',forte:'forte',freedom:'freedom'})[String(d.bank||'').toLowerCase()],dbank=raw?accountFor(raw):currentBank;
   const b=fsDb.batch();
   const tx=await saveTx('Рассрочка: '+d.name,pay,'debts',dbank,{debtId:d.id,logId:log.id},b);
   const closing=d.remaining-pay<=0;
@@ -4865,9 +4942,9 @@ async function allocPreview(){
   if(!(S>0))return toast('Введи сумму зарплаты');
   const goals=await dbAll('goals'),debts=await getCol('debts'),txs=await getTxs();
   allocPlanState={S,...allocPlan(S,allocScheme,goals,debts)};
-  const p=allocPlanState,dup=findRecordedSalary(txs,S,today()),bn=k=>(BANK_NAMES[k]||k||'').replace(' Bank','');
+  const p=allocPlanState,dup=findRecordedSalary(txs,S,today()),bn=k=>bankLabel(k);
   allocIncome={on:!dup,bank:allocIncome.bank||currentBank||'kaspi'};
-  const banks=[...BANK_KEYS,'cash'].map(k=>`<option value="${k}"${k===allocIncome.bank?' selected':''}>${escapeHtml(bn(k))}</option>`).join('');
+  const banks=[...bankAccountKeys(),'cash'].map(k=>`<option value="${k}"${k===allocIncome.bank?' selected':''}>${escapeHtml(bn(k))}</option>`).join('');
   document.getElementById('al-preview').innerHTML=p.parts.map(x=>`<div class="recent-item"><div class="recent-info"><div class="recent-desc">${escapeHtml(x.label)}</div></div><div class="recent-amount">${fmtCur(x.amount)}</div></div>`).join('')
     +`<div class="recent-item"><div class="recent-info"><div class="recent-desc">Остаток (не распределён)</div></div><div class="recent-amount">${fmtCur(p.rest)}</div></div>`
     +`<label class="al-income"><input type="checkbox" id="al-income"${allocIncome.on?' checked':''} onchange="allocIncome.on=this.checked"><span>Записать доход «Зарплата» ${fmtCur(S)}</span></label>`
@@ -4902,7 +4979,7 @@ async function allocConfirm(){
   const st=tasksCache.find(t=>!t.done&&isSalaryTask(t));
   if(st)await completeTask(st.id,{noXp:true});
   checkAchievements();
-  toast('Зарплата распределена'+(tx?' · доход записан ('+(BANK_NAMES[bank]||bank).replace(' Bank','')+')':''));
+  toast('Зарплата распределена'+(tx?' · доход записан ('+bankLabel(bank)+')':''));
   refreshAlloc();
 }
 
@@ -5659,7 +5736,7 @@ async function refreshStatus(){
   await fixUndatedTasks();
   statusAvatar=await getSetting('avatar');
   try{firstRunState=typeof firstRunChecklistState==='function'?await firstRunChecklistState():null}catch(e){firstRunState=null}
-  try{const txs=await getTxs(),vals={};for(const k of BANK_KEYS)vals[k]=await bankBalance(k,txs);statusMoney={spend:todaySpend(txs,today()),bank:bankTotals(vals)}}catch(e){statusMoney=null}
+  try{const txs=await getTxs(),vals={};await getSetting('bankAccounts');for(const k of bankAccountKeys())vals[k]=await bankBalance(k,txs);statusMoney={spend:todaySpend(txs,today()),bank:bankTotals(vals)}}catch(e){statusMoney=null}
   renderStatus();
 }
 function statusSummary(){
@@ -6501,7 +6578,7 @@ function checkInvariants(data){
     if(!isYmd(t.date))bad.push(`дата «${S(t.date)}»`);
     if(typeof t.category!=='string'||!t.category)bad.push('нет категории');
     else if(!t.category.startsWith('goal_')&&!catIds.has(t.category))soft.push(`неизвестная категория «${t.category}»`);
-    if(t.bank!=null&&t.bank!==''&&!banks.has(t.bank))soft.push(`неизвестный банк «${S(t.bank)}»`);
+    if(t.bank!=null&&t.bank!==''&&!banks.has(t.bank)&&!(/^([a-z]+)-\d{4}$/.test(t.bank)&&banks.has(t.bank.split('-')[0])))soft.push(`неизвестный банк «${S(t.bank)}»`);
     if(bad.length||soft.length)add('tx',bad.length?'error':'warn',`Операция «${t.description||t.id}» ${isYmd(t.date)?t.date:''}`.trim(),bad.concat(soft).join(', ')+'.',[t.id],null);
   });
   const grp={};

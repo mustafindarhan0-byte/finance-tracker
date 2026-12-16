@@ -9,6 +9,7 @@ const line=re=>{const m=src.match(re);if(!m)throw new Error('line '+re);return m
 const code=[
   line(/function localDate\([^\n]*\n/),line(/const pad2=[^\n]*\n/),line(/function parseLocalDate\([^\n]*\n/),line(/function addDays\([^\n]*\n/),line(/function isoWeekday\([^\n]*\n/),
   slice('const KEYWORDS={','const CUR_SYM'),
+  slice('const BANK_KEYS=','// bank-accounts:pure-end').replace(/^const BANK_KEYS=[^\n]*\n/,''),
   slice('function parseInput(text){','const CAT_TYPE={};'),
   slice('async function saveTx(','// ── Templates ──'),
   slice('// Balance of a bank = last saved snapshot','async function setBankBalance'),
