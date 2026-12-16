@@ -1,11 +1,11 @@
-const CACHE_NAME = 'finance-v52';
+const CACHE_NAME = 'finance-v53';
 // App files: all must cache, or the install fails (an incomplete offline copy is worse than the previous one)
 const LOCAL_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './theme.css?v=52',
-  './fx.js?v=52',
+  './theme.css?v=53',
+  './fx.js?v=53',
   './figure.jpg',
   './bg.jpg',
   './boot.jpg',
