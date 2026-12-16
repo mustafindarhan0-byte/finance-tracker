@@ -835,6 +835,7 @@ const CATS={
     {id:'shopping',name:'Покупки',icon:'shopping'},
     {id:'transfers',name:'Переводы',icon:'transfer'},
     {id:'cash',name:'Наличные',icon:'cash'},
+    {id:'own_out',name:'Между своими счетами',icon:'repeat'},
     {id:'other_exp',name:'Другое',icon:'other_exp'}
   ],
   income:[
@@ -843,9 +844,13 @@ const CATS={
     {id:'gift_income',name:'Подарок',icon:'gifts'},
     {id:'transfers_in',name:'Переводы',icon:'transfer'},
     {id:'refund',name:'Возвраты и бонусы',icon:'coin'},
+    {id:'own_in',name:'Между своими счетами',icon:'repeat'},
     {id:'other_inc',name:'Другое',icon:'coin'}
   ]
 };
+// Money moved between the user's own accounts (Kaspi → Freedom) is neither income nor spending: totals, budgets and
+// charts count only counted(t); account balances still move with it. Pairs are found by ownTransferPairs.
+const counted=t=>!!t&&!/^own_/.test(t.category||'');
 const CAT_MAP=new Map();
 Object.values(CATS).flat().forEach(c=>CAT_MAP.set(c.id,c));
 const CAT_COLORS={};
@@ -1506,6 +1511,7 @@ async function classify(desc,type,amount,fromStatement){
 }
 
 async function learnCategory(keyword,catId){
+  if(/^own_/.test(catId||''))return; // «Перевод с карты на карту» is own only when the other side is the user's account
   const lower=keyword.toLowerCase();
   learnedMap[lower]=catId;
   await dbPut('learned',{keyword:lower,category:catId});
@@ -1529,8 +1535,8 @@ async function refreshDashboard(){
   renderBankBalances();
   renderHomeBudgetRing();
   const txs=filterPeriod(await getTxs(),currentPeriod);
-  const inc=txs.filter(t=>t.type==='income').reduce((s,t)=>s+t.amount,0);
-  const exp=txs.filter(t=>t.type==='expense').reduce((s,t)=>s+t.amount,0);
+  const inc=txs.filter(t=>t.type==='income'&&counted(t)).reduce((s,t)=>s+t.amount,0);
+  const exp=txs.filter(t=>t.type==='expense'&&counted(t)).reduce((s,t)=>s+t.amount,0);
   document.getElementById('dash-period-label').textContent='Итог '+periodPhrase(currentPeriod);
   tickFit(document.getElementById('dash-balance'),inc-exp,n=>{n=Math.round(n);return(n>0?'+':'')+fmtCur(n)},800,28,16);
   const di=document.getElementById('dash-income'),de=document.getElementById('dash-expense');
@@ -1679,7 +1685,7 @@ async function checkBudget(tx){
   const budgets=await dbAll('budgets');if(!budgets.length)return;
   const month=today().slice(0,7);
   const allTxs=await getTxs();
-  const monthExp=allTxs.filter(t=>t.type==='expense'&&t.date.startsWith(month));
+  const monthExp=allTxs.filter(t=>t.type==='expense'&&counted(t)&&t.date.startsWith(month));
   for(const b of budgets){
     let spent;
     if(b.key==='general')spent=monthExp.reduce((s,t)=>s+t.amount,0);
@@ -1799,12 +1805,12 @@ async function refreshStats(){
   labelPeriodTabs();
   let txs,days;
   if(statsPeriod==='custom'&&statsCustomMonth){
-    txs=(await getTxs()).filter(t=>t.date.startsWith(statsCustomMonth));
+    txs=(await getTxs()).filter(t=>counted(t)&&t.date.startsWith(statsCustomMonth));
     const[y,mo]=statsCustomMonth.split('-').map(Number);
     const isCurrentMonth=statsCustomMonth===today().slice(0,7);
     days=isCurrentMonth?Math.max(1,new Date().getDate()):new Date(y,mo,0).getDate();
   }else{
-    txs=filterPeriod(await getTxs(),statsPeriod);
+    txs=filterPeriod((await getTxs()).filter(counted),statsPeriod);
     const{start}=dateRange(statsPeriod);
     days=start?Math.max(1,Math.ceil((Date.now()-new Date(start+'T00:00:00'))/86400000)):Math.max(1,new Set(txs.filter(t=>t.type==='expense').map(t=>t.date)).size);
   }
@@ -1950,7 +1956,7 @@ async function renderHomeBudgetRing(){
   const general=budgets.find(b=>b.key==='general');
   if(!general){card.hidden=true;return}
   const month=today().slice(0,7);
-  const spent=(await getTxs()).filter(t=>t.type==='expense'&&t.date.startsWith(month)).reduce((s,t)=>s+t.amount,0);
+  const spent=(await getTxs()).filter(t=>t.type==='expense'&&counted(t)&&t.date.startsWith(month)).reduce((s,t)=>s+t.amount,0);
   const real=Math.round(spent/general.limit*100),pct=Math.min(100,real);
   const arc=pct>=100?'#FF5A5F,#FF5A5F':pct>=80?'#E9C46A,#E9C46A':'#F2F2EF,#F2F2EF';
   card.hidden=false;
@@ -1964,7 +1970,7 @@ async function refreshBudgets(){
   if(!budgets.length){list.innerHTML=`<div class="empty-state"><span class="icon-wrap">${ico('wallet',40)}</span>Задай лимит на месяц — кнопка «+» вверху</div>`;return}
   const month=today().slice(0,7);
   const allTxs=await getTxs();
-  const monthExp=allTxs.filter(t=>t.type==='expense'&&t.date.startsWith(month));
+  const monthExp=allTxs.filter(t=>t.type==='expense'&&counted(t)&&t.date.startsWith(month));
   list.innerHTML=budgets.sort((a,b)=>a.key==='general'?-1:1).map(b=>{
     const spent=b.key==='general'?monthExp.reduce((s,t)=>s+t.amount,0):monthExp.filter(t=>t.category===b.key).reduce((s,t)=>s+t.amount,0);
     const real=Math.round(spent/b.limit*100),pct=Math.min(100,real);
@@ -2732,6 +2738,11 @@ async function undoStmtImport(){
   try{
     for(let i=0;i<li.ids.length;i+=450){const b=fsDb.batch();li.ids.slice(i,i+450).forEach(id=>b.set(spaceRef.collection('transactions').doc(encodeURIComponent(id)),tombstone('transactions',id)));commitBatch(b)}
     if(txCache)txCache=txCache.filter(t=>!li.ids.includes(t.id));
+    if(li.own&&li.own.length&&txCache){
+      const b=fsDb.batch();
+      li.own.forEach(c=>{const k=txCache.findIndex(x=>x.id===c.id);if(k<0||!/^own_/.test(txCache[k].category||''))return;const u={...txCache[k],category:c.cat};batchPut(b,'transactions',u);txCache[k]=u});
+      commitBatch(b);
+    }
     for(const[g,amt]of Object.entries(li.goals))await contributeToGoal(g,-amt);
     if(li.hash)await spaceRef.collection('importedStatements').doc(li.hash).delete();
     dirtyTx();toast('Импорт отменён');
@@ -2772,8 +2783,10 @@ async function addSelectedStmt(){
     for(const[g,amt]of Object.entries(goalAdds))await contributeToGoal(g,amt);
     lastImport.goals=goalAdds;
     dirtyTx();
+    const own=await markOwnTransfers(lastImport.ids);
+    lastImport.own=own.filter(c=>!lastImport.ids.includes(c.id));
     if(stmtFileHash){await spaceRef.collection('importedStatements').doc(stmtFileHash).set({bank:stmtBank,importedAt:Date.now(),count:toAdd.length});lastImport.hash=stmtFileHash}
-    toast(`Добавлено: ${nWord(toAdd.length,W_OPS)}`);
+    toast(`Добавлено: ${nWord(toAdd.length,W_OPS)}`+(own.length?` · между своими счетами: ${own.length/2}`:''));
     const ub=document.getElementById('stmt-undo');if(ub){ub.hidden=false;ub.textContent=`Отменить импорт (${toAdd.length})`}
     if(stmtMode==='pdf')showPdfResults(stmtBank,stmtParsed);else analyzeStatement();
   }catch(err){
@@ -2848,7 +2861,44 @@ function detectCard(text){
   const n=/Выписка по карте[ \t]+([^\n]{2,40})/i.exec(h);
   return{last4,name:n?n[1].trim():''};
 }
+// Own transfers: an outgoing transfer on one account and an incoming one of the same amount on ANOTHER account of the
+// user within 2 days. Transfer-like categories only (salary and purchases never), from 1 000 ₸ (smaller equal sums meet
+// by chance); the nearest date wins, every operation is used once. A bare «kaspi» next to «kaspi-1234» may be that very
+// card, so it never pairs with it. onlyIds: keep just the pairs that touch these operations. → [[expense, income], …]
+const OWN_OUT_CATS=new Set(['transfers','other_exp','cash']),OWN_IN_CATS=new Set(['transfers_in','other_inc']);
+function ownTransferPairs(txs,onlyIds){
+  const day=d=>{const[y,m,dd]=String(d).split('-').map(Number);return Math.round(Date.UTC(y,m-1,dd)/864e5)};
+  const two=(a,b)=>a!==b&&(bankOf(a)!==bankOf(b)||otherCard(a,b)),cents=a=>Math.round(a*100),only=onlyIds?new Set(onlyIds):null;
+  const pick=(type,cats)=>(txs||[]).filter(t=>t&&t.type===type&&cats.has(t.category)&&t.amount>=1000&&t.bank&&t.date)
+    .sort((a,b)=>a.date.localeCompare(b.date)||String(a.id).localeCompare(String(b.id)));
+  const ins=pick('income',OWN_IN_CATS),used=new Set(),pairs=[];
+  for(const e of pick('expense',OWN_OUT_CATS)){
+    let best=null;
+    for(const i of ins){
+      if(used.has(i.id)||cents(i.amount)!==cents(e.amount)||!two(e.bank,i.bank))continue;
+      const dd=Math.abs(day(i.date)-day(e.date));
+      if(dd<=2&&(!best||dd<best.dd))best={i,dd};
+    }
+    if(best){used.add(best.i.id);if(!only||only.has(e.id)||only.has(best.i.id))pairs.push([e,best.i])}
+  }
+  return pairs;
+}
 // bank-accounts:pure-end
+// both sides of every own transfer → own_out / own_in; returns what changed with the old category (undo of an import)
+async function markOwnTransfers(onlyIds){
+  const ups=ownTransferPairs(await getTxs(),onlyIds).flatMap(([e,i])=>[[e,'own_out'],[i,'own_in']]),changed=[];
+  for(let n=0;n<ups.length;n+=450){
+    const b=fsDb.batch();
+    for(const [t,cat] of ups.slice(n,n+450)){
+      changed.push({id:t.id,cat:t.category});
+      const u={...t,category:cat};batchPut(b,'transactions',u);
+      const k=txCache?txCache.findIndex(x=>x.id===t.id):-1;if(k>=0)txCache[k]=u;
+    }
+    commitBatch(b);
+  }
+  if(changed.length)dirtyTx();
+  return changed;
+}
 async function registerBankAccount(bank,card){
   const k=bank+'-'+card.last4,acc={...((await getSetting('bankAccounts'))||{})};
   if(!acc[k]||acc[k].name!==card.name){acc[k]={bank,last4:card.last4,name:card.name||''};await saveSetting('bankAccounts',acc)}
@@ -4555,7 +4605,7 @@ function findRecordedSalary(txs,S,t0){
 function todaySpend(txs,t0){
   const by={};let spent=0,count=0;
   (txs||[]).forEach(t=>{
-    if(t.type!=='expense'||t.date!==t0||String(t.category||'').startsWith('goal_'))return;
+    if(t.type!=='expense'||t.date!==t0||/^(goal|own)_/.test(t.category||''))return;
     const a=+t.amount||0;spent+=a;count++;
     const c=by[t.category]||(by[t.category]={cat:t.category,sum:0,n:0});c.sum+=a;c.n++;
   });
@@ -6356,7 +6406,7 @@ async function renderWeek(){
   const habits=habitsCache.filter(h=>!h.archived),chk=checksCache.filter(c=>inW(c.date));
   const hDone=chk.filter(c=>habits.some(h=>h.id===c.habitId)).length,hPct=habits.length?Math.round(hDone/(habits.length*elapsed)*100):0;
   const woDoneLogs=log.filter(l=>planned.has(l.taskId)).length,woFailed=failed.filter(t=>t.workoutPlan).length,woPlanned=Math.max(wo.length,woDoneLogs)+woFailed;
-  const spent=txAll.filter(t=>t.type==='expense'&&inW(t.date)),spentSum=spent.reduce((s,t)=>s+t.amount,0);
+  const spent=txAll.filter(t=>t.type==='expense'&&counted(t)&&inW(t.date)),spentSum=spent.reduce((s,t)=>s+t.amount,0);
   const byCat={};spent.forEach(t=>byCat[t.category]=(byCat[t.category]||0)+t.amount);
   const top=Object.entries(byCat).sort((a,b)=>b[1]-a[1]).slice(0,2).map(([c])=>getCat(c).name);
   const xp={money:0,dfir:0,body:0};colCache.xpLog.data.filter(e=>inW(e.date)).forEach(e=>{if(e.sphere&&xp[e.sphere]!=null)xp[e.sphere]+=e.amount});

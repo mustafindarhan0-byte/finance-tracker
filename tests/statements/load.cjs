@@ -11,5 +11,5 @@ const code=[
   slice('function parseStmtAmount(','async function analyzeStatement('),
 ].join('\n');
 const ctx={console};vm.createContext(ctx);
-vm.runInContext(code+'\n;this.F={parseAmt,detectBank,detectCard,statementHead,bankOf,bankAccountKeys,bankLabel,accountFor,bankCompatible,retagLegacy,parseKaspiPdf,parseFortePdf,parseHalykPdf,parseFreedomPdf,extractStatementBalance,stmtKey,buildTxIndex,takeMatch,parseStmtAmount,parseStmtDate};',ctx);
+vm.runInContext(code+'\n;this.F={parseAmt,detectBank,detectCard,statementHead,bankOf,bankAccountKeys,bankLabel,accountFor,bankCompatible,retagLegacy,ownTransferPairs,parseKaspiPdf,parseFortePdf,parseHalykPdf,parseFreedomPdf,extractStatementBalance,stmtKey,buildTxIndex,takeMatch,parseStmtAmount,parseStmtDate};',ctx);
 module.exports=ctx.F;
