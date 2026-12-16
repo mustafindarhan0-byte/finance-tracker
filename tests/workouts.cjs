@@ -38,6 +38,7 @@ function addDays(s,n){const d=parseLocalDate(s);d.setDate(d.getDate()+n);return 
 function daysBetween(a,b){return Math.round((parseLocalDate(b)-parseLocalDate(a))/86400000)}
 function isoWeekday(s){const w=parseLocalDate(s).getDay();return w===0?7:w}
 function weekStart(d){return addDays(d,-(isoWeekday(d)-1))}
+${(src.match(/function plural\([^\n]*\n/)||[''])[0]}
 `+code+`
 ;this.M={lastDoneEntry,suggestWeight,pendingWorkoutTask,workoutSummary,parseKg,parseRepsVal,staleWorkout,wkClean,
   setWeight,setReps,startWorkout,finishWorkout,resumeWorkout,refreshBody,renderBody,
