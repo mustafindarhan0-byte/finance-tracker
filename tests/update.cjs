@@ -1,0 +1,22 @@
+// Releases reach the phone: the page compares its own version with the service worker's and offers a reload;
+// navigations revalidate the HTML. Code is taken from index.html and sw.js (read-only). node tests/update.cjs
+const fs=require('fs'),vm=require('vm'),path=require('path');
+const ROOT=path.join(__dirname,'..');
+const src=fs.readFileSync(path.join(ROOT,'index.html'),'utf8').replace(/\r\n/g,'\n');
+const sw=fs.readFileSync(path.join(ROOT,'sw.js'),'utf8').replace(/\r\n/g,'\n');
+let pass=0,fail=0;const ok=(c,n,x)=>{if(c)pass++;else{fail++;console.log('FAIL',n,x!==undefined?JSON.stringify(x):'')}};
+const line=re=>{const m=src.match(re);if(!m)throw new Error('line '+re);return m[0]};
+const ctx={};vm.createContext(ctx);vm.runInContext(line(/function updateNeeded\([^\n]*\n/)+';this.U=updateNeeded',ctx);
+const U=ctx.U;
+ok(U(51,'finance-v52')===true,'a newer worker than the page → banner');
+ok(U(52,'finance-v52')===false,'same release → no banner');
+ok(U(52,'finance-v51')===false,'an older worker (the page is already new) → no banner');
+ok(U(0,'finance-v52')===false&&U(51,null)===false&&U(51,'other')===false,'unknown versions → no banner');
+ok(/sw\.addEventListener\('controllerchange'/.test(src)&&/postMessage\('version'\)/.test(src),'page asks the worker its version when a worker takes over');
+ok(/reg\.update\(\)/.test(src)&&/visibilitychange/.test(src),'an open app checks for a release when it comes back to the screen');
+ok(/startApp[\s\S]{0,400}registerUpdates\(\)/.test(src),'startApp registers the worker through registerUpdates');
+ok(/addEventListener\('message'[\s\S]{0,160}postMessage\(\{ type: 'version', version: CACHE_NAME \}\)/.test(sw),'worker answers «version» with CACHE_NAME');
+ok(/cache: 'no-cache'/.test(sw)&&/req\.mode === 'navigate'/.test(sw),'navigations revalidate the HTML with the server');
+const css=fs.readFileSync(path.join(ROOT,'theme.css'),'utf8');
+ok(/\.upd-banner button\{min-height:44px/.test(css),'the banner button is a 44 px target');
+console.log(`update: ${pass} passed, ${fail} failed`);process.exitCode=fail?1:0;

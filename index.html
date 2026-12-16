@@ -6748,13 +6748,39 @@ document.addEventListener('keydown',e=>{
 // D2: on the desktop the [+] layer is a dimmed backdrop around the window — a click on it closes
 document.getElementById('cmd-layer').addEventListener('click',e=>{if(e.target===e.currentTarget&&isDesktop())closeCmd()});
 
+// ── Updates: service worker and «Вышла новая версия» (tests/update.cjs) ──
+// The page knows its own release from the ?v= of its stylesheet. The worker answers «version» with its CACHE_NAME.
+// A worker newer than the page means this page is an old copy (opened offline, or from the cache on a slow network,
+// or a release landed while the app stayed open): a banner offers the reload instead of silently running old code.
+function pageVersion(){const l=document.querySelector('link[href*="theme.css?v="]');return l?+((l.getAttribute('href').match(/v=(\d+)/)||[])[1]||0):0}
+function updateNeeded(pageV,swName){const m=/finance-v(\d+)/.exec(String(swName||''));return !!(m&&pageV&&+m[1]>pageV)}
+function checkAppVersion(swName){if(updateNeeded(pageVersion(),swName))showUpdateBanner()}
+function showUpdateBanner(){
+  if(document.getElementById('upd-banner'))return;
+  const b=document.createElement('div');b.id='upd-banner';b.className='upd-banner';b.setAttribute('role','status');
+  b.innerHTML='<span>Вышла новая версия</span><button type="button" onclick="location.reload()">Обновить</button>';
+  document.body.appendChild(b);
+}
+function registerUpdates(){
+  if(!('serviceWorker'in navigator))return;
+  const sw=navigator.serviceWorker;
+  sw.addEventListener('message',e=>{if(e.data&&e.data.type==='version')checkAppVersion(e.data.version)});
+  // a new worker took over (skipWaiting + claim): ask which release it is
+  sw.addEventListener('controllerchange',()=>{if(sw.controller)sw.controller.postMessage('version')});
+  sw.register('sw.js').then(reg=>{
+    // an app that stays open (PWA on the phone) looks for a new release whenever it comes back to the screen
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg.update().catch(()=>{})});
+  }).catch(()=>{});
+  if(sw.controller)sw.controller.postMessage('version');
+}
+
 // ── Init ──
 async function startApp(){
   document.getElementById('view-setup').classList.remove('active');
   document.getElementById('view-status').classList.add('active');
   document.getElementById('bottom-nav').hidden=false;
   // the Status frame is drawn at once (empty data), so the screen is never a bare black grid while Firestore loads
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+  registerUpdates();
   const intent=launchIntent(location.search);
   if(intent){try{history.replaceState(null,'',location.pathname+location.hash)}catch(e){}} // a reload must not repeat it
   introPending=!fxRM()&&!intent;

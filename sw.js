@@ -63,7 +63,10 @@ function networkFirst(req) {
   return new Promise(resolve => {
     let settled = false, timer = null;
     const done = r => { if (!settled) { settled = true; clearTimeout(timer); resolve(r); } };
-    const net = fetch(req).then(r => {
+    // the page itself is revalidated with the server (ETag): GitHub Pages lets browsers keep HTML for 10 minutes,
+    // which after a release showed the old app; versioned files (?v=N) may come from the HTTP cache as before
+    const nav = req.mode === 'navigate';
+    const net = fetch(nav ? new Request(req.url, { cache: 'no-cache', credentials: 'same-origin' }) : req).then(r => {
       if (r && r.ok) {
         const copy = r.clone();
         caches.open(CACHE_NAME).then(c => c.put(req, copy)).catch(() => {});
@@ -74,6 +77,11 @@ function networkFirst(req) {
     net.then(done, () => fromCache(req).then(r => done(r || Response.error()), () => done(Response.error())));
   });
 }
+
+// the page asks which release this worker is (index.html → registerUpdates / checkAppVersion)
+self.addEventListener('message', e => {
+  if (e.data === 'version' && e.source) e.source.postMessage({ type: 'version', version: CACHE_NAME });
+});
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;

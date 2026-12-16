@@ -193,7 +193,9 @@ const F=ctx.F;
       match:async(r,o)=>{const k=keyOf(r,o);if(store.has(k))return store.get(k);if(o&&o.ignoreSearch){for(const[kk,v]of store)if(kk.split('?')[0]===k)return v}return undefined},
     };
     const Response={error:()=>({ok:false,error:true})};
-    const sctx={URL,console,caches,Response,
+    // a navigation is re-fetched as new Request(url,{cache:'no-cache'}): the stub keeps url and the init it got
+    function Request(url,init){this.url=url;this.init=init||{};this.mode='same-origin'}
+    const sctx={URL,console,caches,Response,Request,
       setTimeout:(f,ms)=>setTimeout(f,ms/100),clearTimeout, // 3 s → 30 ms
       fetch:opts.fetch||(async()=>{throw new Error('offline')}),
       self:{addEventListener:(t,f)=>{listeners[t]=f},skipWaiting(){},clients:{claim(){}}}};
