@@ -34,6 +34,24 @@ ok(eq(P([inc('halyk',20000,'2026-09-10','b'),out('kaspi',20000,'2026-09-10','a')
 ok(eq(P([out('kaspi',20000,'2026-09-10','a'),inc('halyk',20000,'2026-09-10','b','own_in')]),[]),'an operation already marked is not paired again');
 ok(eq(P(null),[])&&eq(P([null,{}]),[]),'empty and broken input');
 
+// transfers that name one of the user's own cards (the other side may never reach the base)
+const acc={'kaspi-1111':{bank:'kaspi',last4:'1111'},'freedom-2222':{bank:'freedom',last4:'2222'}};
+const d=(bank,description,type,category)=>({id:'x',type:type||'expense',category:category||'transfers',bank,amount:5000,date:'2026-09-10',description});
+ok(F.ownCardIn(d('forte','Получатель: 4400 43** **** 1111'),acc)==='kaspi-1111','Forte «Получатель» with the Kaspi card');
+ok(F.ownCardIn(d('kaspi-1111','На карту Freedom Bank*2222'),acc)==='freedom-2222','Kaspi «На карту …*2222»');
+ok(F.ownCardIn(d('forte','440043******1111'),acc)==='kaspi-1111','a mask glued to the digits');
+ok(F.ownCardIn(d('forte','Получатель: 4400 43** **** 9999'),acc)===null,'somebody else\'s card');
+ok(F.ownCardIn(d('kaspi-1111','Пополнение карты *1111'),acc)===null,'the card\'s own operation');
+ok(F.ownCardIn(d('kaspi','Перевод *1111'),acc)===null,'bare «kaspi» may be that very card');
+ok(F.ownCardIn(d('forte','Зачисление по п/п 1111 от 30.09'),acc)===null,'4 digits without a mask are not a card');
+ok(F.ownCardIn(d('forte','Получатель: 4400 43** **** 11112'),acc)===null,'a longer number is not that card');
+ok(F.ownCardIn(d('forte','Получатель: 4400 43** **** 1111'),{})===null,'no cards known → nothing');
+ok(F.ownCardIn(d(undefined,'На карту *2222'),acc)==='freedom-2222','an operation without an account still names the card');
+const L=[{...d('forte','Получатель: 4400 43** **** 1111'),id:'a'},{...d('forte','Получатель: 4400 43** **** 1111','expense','food'),id:'b'},
+  {...d('halyk','С карты *2222','income','transfers_in'),id:'c'},{...d('halyk','С карты *2222','income','salary'),id:'e'}];
+ok(eq(F.ownByCard(L,acc).map(t=>t.id),['a','c']),'transfer-like categories only, both directions',F.ownByCard(L,acc).map(t=>t.id));
+ok(eq(F.ownByCard(L,acc,['c']).map(t=>t.id),['c']),'onlyIds');
+
 // counted(): what totals, budgets and charts take
 const src=fs.readFileSync(path.join(__dirname,'..','index.html'),'utf8');
 const line=src.slice(src.indexOf('const counted='),src.indexOf('\n',src.indexOf('const counted=')));

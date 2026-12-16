@@ -2786,7 +2786,7 @@ async function addSelectedStmt(){
     const own=await markOwnTransfers(lastImport.ids);
     lastImport.own=own.filter(c=>!lastImport.ids.includes(c.id));
     if(stmtFileHash){await spaceRef.collection('importedStatements').doc(stmtFileHash).set({bank:stmtBank,importedAt:Date.now(),count:toAdd.length});lastImport.hash=stmtFileHash}
-    toast(`Добавлено: ${nWord(toAdd.length,W_OPS)}`+(own.length?` · между своими счетами: ${own.length/2}`:''));
+    toast(`Добавлено: ${nWord(toAdd.length,W_OPS)}`+(own.length?` · между своими счетами: ${own.length}`:''));
     const ub=document.getElementById('stmt-undo');if(ub){ub.hidden=false;ub.textContent=`Отменить импорт (${toAdd.length})`}
     if(stmtMode==='pdf')showPdfResults(stmtBank,stmtParsed);else analyzeStatement();
   }catch(err){
@@ -2883,10 +2883,30 @@ function ownTransferPairs(txs,onlyIds){
   }
   return pairs;
 }
+// The other side may never reach the base (the Kaspi parser drops top-ups from other banks' cards), so a transfer whose
+// description names one of the user's own cards by its masked number («Получатель: 4400 43** **** 1234», «На карту Halyk
+// Bank*1234», «552204******1234») is own too. A card's own operations and a bare «kaspi» next to «kaspi-1234» are not.
+// → the own account named, or null
+function ownCardIn(t,acc){
+  if(!t||!t.description)return null;
+  const own=Object.keys(acc||{}).filter(k=>BANK_ACCT_RE.test(k)&&(!t.bank||t.bank!==k&&(bankOf(t.bank)!==bankOf(k)||otherCard(t.bank,k))));
+  if(!own.length)return null;
+  for(const m of String(t.description).matchAll(/\*[\s*]*(\d{4})(?!\d)/g)){const k=own.find(a=>a.endsWith('-'+m[1]));if(k)return k}
+  return null;
+}
+function ownByCard(txs,acc,onlyIds){
+  const only=onlyIds?new Set(onlyIds):null;
+  return (txs||[]).filter(t=>t&&(!only||only.has(t.id))&&(t.type==='expense'?OWN_OUT_CATS.has(t.category):t.type==='income'&&OWN_IN_CATS.has(t.category))&&ownCardIn(t,acc));
+}
 // bank-accounts:pure-end
-// both sides of every own transfer → own_out / own_in; returns what changed with the old category (undo of an import)
+// own transfers (both sides of a pair, and transfers to the user's own cards) → own_out / own_in;
+// returns what changed with the old category (undo of an import)
 async function markOwnTransfers(onlyIds){
-  const ups=ownTransferPairs(await getTxs(),onlyIds).flatMap(([e,i])=>[[e,'own_out'],[i,'own_in']]),changed=[];
+  await getSetting('bankAccounts');
+  const txs=await getTxs(),m=new Map();
+  ownTransferPairs(txs,onlyIds).forEach(([e,i])=>{m.set(e.id,[e,'own_out']);m.set(i.id,[i,'own_in'])});
+  ownByCard(txs,accountsMap(),onlyIds).forEach(t=>{if(!m.has(t.id))m.set(t.id,[t,t.type==='income'?'own_in':'own_out'])});
+  const ups=[...m.values()],changed=[];
   for(let n=0;n<ups.length;n+=450){
     const b=fsDb.batch();
     for(const [t,cat] of ups.slice(n,n+450)){
