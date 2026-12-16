@@ -11,6 +11,8 @@ const ok=(c,n,x)=>{if(c)pass++;else{fail++;console.log('FAIL',n,x!==undefined?JS
   const E=d=>C.classify(d,'expense');
   ok(['shopping','transfers','cash'].every(id=>C.CAT_TYPE[id]==='expense'),'new expense categories exist');
   ok(C.CATS.expense[C.CATS.expense.length-1].id==='other_exp','«Другое» stays last');
+  ok(C.CAT_TYPE.family==='expense'&&C.CAT_TYPE.family_in==='income'&&C.CATS.expense.find(c=>c.id==='family').name==='Семья'&&C.CATS.income.find(c=>c.id==='family_in').name==='Семья','«Семья» on both sides');
+  ok(/\n  family:'</.test(src),'the family icon exists');
   const cases=[
     ['Иван П.','transfers'],['Перевод с карты на карту','transfers'],['Получатель: 440043******0000','transfers'],['На карту Halyk Bank*0000','transfers'],['400000******0000','transfers'],
     ['Банкомат Magnit','cash'],['Снятие наличных','cash'],
